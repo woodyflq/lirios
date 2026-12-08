@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Pra você 🌸</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&family=Cormorant+Garamond:ital@1&display=swap" rel="stylesheet">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#000;overflow:hidden;color:#f8dce6;user-select:none;-webkit-user-select:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  .txt{position:fixed;left:0;right:0;text-align:center;padding:0 24px;pointer-events:none;opacity:0;transition:opacity 1.8s,transform 1.8s;transform:translateY(10px);text-shadow:0 2px 12px #000}
+  .txt.on{opacity:1;transform:none}
+  h1{top:calc(env(safe-area-inset-top) + 4vh);font:600 clamp(30px,9vw,52px)/1.15 'Dancing Script',cursive}
+  #intro{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center;padding:24px;transition:opacity .9s;z-index:2}
+  #intro.off{opacity:0;pointer-events:none}
+  #intro span{font:600 34px/1.3 'Dancing Script',cursive}
+  button{background:#c64d7c;color:#fff;border:0;border-radius:99px;padding:15px 36px;font:italic 21px 'Cormorant Garamond',Georgia,serif;box-shadow:0 0 30px #c64d7c88;cursor:pointer}
+  .vhs{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+  #grao{position:absolute;top:-128px;left:-128px;width:calc(100% + 256px);height:calc(100% + 256px);opacity:.08;animation:grao .5s steps(1) infinite;will-change:transform}
+  .sombra{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 55%,#000b 100%)}
+  @keyframes grao{0%{transform:translate(0,0)}17%{transform:translate(61px,-43px)}33%{transform:translate(-87px,29px)}50%{transform:translate(23px,97px)}67%{transform:translate(-41px,-71px)}83%{transform:translate(103px,53px)}}
+  canvas#c{filter:saturate(1.02) contrast(1.06)}
+  h1,#intro span{text-shadow:-1.5px 0 #ff2a6d99,1.5px 0 #05d9e877,0 2px 12px #000}
+  @media (prefers-reduced-motion:reduce){#grao{animation:none}}
+  .heart{position:fixed;pointer-events:none;color:#e96a9c;font-size:22px;animation:up 1.4s ease-out forwards}
+  @keyframes up{to{transform:translateY(-90px) scale(1.5);opacity:0}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="vhs"><div id="grao"></div><div class="sombra"></div></div>
+<h1 class="txt" id="titulo"></h1>
+<div id="intro"><span id="chamada"></span><button id="abrir">abrir 🌸</button></div>
+
+<script>
+// ✏️ EDITE SÓ AQUI
+const CONFIG = {
+  chamada:  "Tenho uma coisa pra você...",
+  titulo:   "Pra você, meu amor"
+};
+
+const $ = id => document.getElementById(id);
+$('chamada').textContent = CONFIG.chamada;
+$('titulo').textContent = CONFIG.titulo;
+
+// granulado
+{
+  const n = document.createElement('canvas'); n.width = n.height = 128;
+  const x = n.getContext('2d'), d = x.createImageData(128,128);
+  for (let i=0; i<d.data.length; i+=4) { d.data[i]=d.data[i+1]=d.data[i+2]=Math.random()*255; d.data[i+3]=255; }
+  x.putImageData(d,0,0);
+  $('grao').style.backgroundImage = `url(${n.toDataURL()})`;
+}
+
+/* ---------- modelo em voxels ---------- */
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const vox = new Map();
+let G = 0, FX = 0;                        // grupo que balança e quanto balança
+const FITA = 12, FOLHAS = 13, centros = [];
+const S = 1.55;                          // voxels por unidade
+const put = (p, c) => {
+  const x = Math.round(p[0]*S), y = Math.round(p[1]*S), z = Math.round(p[2]*S);
+  vox.set(((x+128)<<18) | ((y+128)<<9) | (z+128), [x,y,z,c,G,FX]);
+};
+const add = (a,b,s=1) => [a[0]+b[0]*s, a[1]+b[1]*s, a[2]+b[2]*s];
+const norm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v/l); };
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const mix = (a,b,t) => { t = Math.max(0, Math.min(1,t)); return a.map((v,i) => v+(b[i]-v)*t); };
+const jit = (c,k=10) => { const d = (rnd()-.5)*k; return c.map(v => v+d); };
+
+const WHITE=[247,240,238], BLUSH=[240,207,218], PINK=[218,82,142], DEEP=[178,38,104],
+      CREAM=[226,235,160], LIME=[170,212,48], LEAF=[82,140,24], LEAF2=[120,172,30],
+      RUST=[165,52,18], PAPER=[236,212,218], RIBBON=[190,60,112], RIBBON_D=[140,34,80], RIBBON_L=[226,105,152];
+
+// caules
+[[0,0],[3,1],[-3,1],[1,3],[-1,-3],[3,-2],[-3,-2],[0,-1],[-1,3]].forEach(([sx,sz],i) => {
+  const base = Math.floor(rnd()*4) - (i%3);
+  for (let y=base; y<60; y+=.6)
+    for (let x=-1.2; x<=1.2; x+=.6) for (let z=-1.2; z<=1.2; z+=.6)
+      if (Math.hypot(x,z) < 1.4)
+        put([sx+x,y,sz+z], y===base ? CREAM : jit(i%2 ? LEAF2 : LEAF, 14));
+});
+
+// papel de embrulho
+const Y0 = 23;
+const wrapR = y => 6 + (y-Y0) * .47;
+for (let a=0; a<Math.PI*2; a+=.01) {
+  const s = Math.sin(a), c = Math.cos(a);
+  const top = 61 + 15*s*s + 9*Math.max(0,-c);
+  for (let y=Y0; y<top; y+=.5) {
+    const fold = Math.sin(a*16), r = wrapR(y) + fold*.7;
+    const weave = (Math.floor(a*60) + Math.floor(y*1.1)) % 2 ? 5 : -6;
+    const col = jit(mix(PAPER, WHITE, .35 + fold*.4 + (y > top-1.5 ? .6 : 0)).map(q => q+weave), 7);
+    put([s*r, y, c*r], col);
+    put([s*(r-.8), y, c*(r-.8)], col);
+  }
+}
+
+// fita e laço
+const BOW = .65, CY = 40;
+const rot = (x,y,z) => [x*Math.cos(BOW)+z*Math.sin(BOW), y, -x*Math.sin(BOW)+z*Math.cos(BOW)];
+for (let y=CY-2.5; y<=CY+2.5; y+=.45)
+  for (let a=0; a<Math.PI*2; a+=.015)
+    for (const d of [1.2,2.1]) {
+      const r = wrapR(y)+d;
+      put([Math.sin(a)*r, y, Math.cos(a)*r], mix(RIBBON_D, RIBBON_L, .8-Math.abs(y-CY)/4));
+    }
+const fz = wrapR(CY)+3;
+for (const side of [-1,1]) {
+  G = 0; FX = 0;
+  for (let u=0; u<=1; u+=.016) {          // voltas do laço
+    const half = 2.6*Math.sin(Math.PI*u)**.7 + .5;
+    for (let v=-half; v<=half; v+=.4)
+      put(rot(side*(1+u*9), CY+u*4.5+v, fz + 2*Math.sin(Math.PI*u)),
+          mix(RIBBON_D, RIBBON_L, .3 + .6*(1-Math.abs(v)/half)));
+  }
+  for (let t=0; t<25; t+=.35)              // pontas
+    for (let w=-1.6; w<=1.6; w+=.4) {
+      if (t>22.5 && Math.abs(w)<.8) continue;
+      G = FITA; FX = (t/25)**1.4;
+      put(rot(side*(1+t*.27)+w, CY-2-t, fz + .5 - t*.12), mix(RIBBON, RIBBON_L, Math.abs(w)/2));
+    }
+}
+G = 0; FX = 0;
+for (let x=-2; x<=2; x+=.5) for (let y=-2; y<=2; y+=.5) for (let z=0; z<=2; z+=.5)
+  put(rot(x, CY+y, fz+z), z>=1.5 ? RIBBON : RIBBON_D);
+
+// folhagem
+const HEART = [0,70,0];
+for (let i=0; i<9000; i++) {
+  const d = norm([rnd()*2-1, rnd()*1.2-.25, rnd()*2-1]), r = 14 + rnd()*7;
+  G = FOLHAS; FX = (r-14)/14;
+  const p = add(HEART, d, r), col = jit(rnd()<.5 ? LEAF : LEAF2, 30);
+  put(p,col); put(add(p,[1,0,0]),col); put(add(p,[0,0,1]),col);
+}
+function leaf(dir, len, wid) {
+  const d = norm(dir), side = norm(cross(d,[0,1,0])), up = cross(side,d);
+  for (let t=0; t<=1; t+=.35/len) {
+    const half = wid*Math.sin(Math.PI*t)**.8;
+    FX = t*t;
+    for (let s=-half; s<=half; s+=.42)
+      put(add(add(add(HEART,d,10+t*len), side,s), up, Math.abs(s)*.4 - t*t*7),
+          jit(Math.abs(s)<.5 ? CREAM : (s>0 ? LEAF2 : LEAF), 16));
+  }
+}
+for (let i=0; i<16; i++) {
+  const a = i/16*Math.PI*2 + .2;
+  leaf([Math.sin(a), .1 + (i%3)*.4, Math.cos(a)], 22 + rnd()*8, 3.5);
+}
+
+// lírios
+function lily(C, n, L, pink, spin) {
+  n = norm(n);
+  const u = norm(cross(Math.abs(n[1])>.9 ? [1,0,0] : [0,1,0], n)), v = cross(n,u);
+  const ray = a => add(u.map(q => q*Math.cos(a)), v, Math.sin(a));
+  for (let k=0; k<6; k++) {
+    const outer = k%2, d = ray(spin + k*Math.PI/3), side = cross(n,d);
+    const W = L*(outer ? .2 : .29), len = L*(outer ? 1.04 : .97);
+    for (let t=0; t<=1; t+=.28/len) {
+      const half = W*Math.sin(Math.PI*Math.min(.98, t*.88+.07))**1.1;
+      const lift = L*(.5*Math.sin(t*2.1) - .38*t*t*t) - outer*1.2;
+      for (let s=-half; s<=half; s+=.38) {
+        const q = Math.abs(s)/(half||1);
+        let col = pink ? (q<.68 && t<.9 ? mix(PINK, DEEP, rnd()) : q<.84 ? BLUSH : WHITE) : jit(WHITE,8);
+        if (pink && q<.6 && t<.6 && rnd()<.07) col = DEEP;
+        // nervuras, sardas e granulação das pétalas
+        const veia = Math.abs(Math.sin(q*9.5)) < .28 && t>.25;
+        col = jit(veia ? col.map(c => c*.92) : col, 11);
+        if (q>.12 && q<.6 && t>.2 && t<.58 && rnd()<(pink ? .08 : .025)) col = pink ? [128,18,72] : [196,150,96];
+        if (t<.28) col = mix(CREAM, col, t/.28*.7);
+        if (Math.abs(s)<.6 && t<.75) col = t<.45 ? [188,208,80] : CREAM;
+        FX = .55 + .6*t;
+        const p = add(add(add(C,d,t*len), side,s), n, lift + q*q*1.4);
+        put(p,col); put(add(p,n,-.9),col);
+      }
+    }
+  }
+  for (let k=0; k<7; k++) {                // estames e pistilo
+    const pistil = k===6, d = ray(spin + .5 + k*Math.PI/3), spread = pistil ? .05 : .5;
+    const len = L*(pistil ? 1.15 : .85);
+    let p;
+    FX = 1.25;
+    for (let t=0; t<=len; t+=.3) { p = add(add(C,n,t*.95), d, spread*t*t/len + 1); put(p, LIME); put(add(p,d,.6), LIME); }
+    const a = cross(n,d);
+    for (let s=-2; s<=2; s+=.35) {
+      put(add(p,a,s), pistil ? LIME : RUST);
+      if (!pistil) put(add(add(p,a,s),n,.9), jit(RUST,24));
+    }
+  }
+}
+//    centro          direção          tam  rosa
+[ [[  1, 71, 28], [ 0,  .25, 1  ], 18, false],
+  [[-19, 90, 16], [-.55, .6, .8 ], 17, true ],
+  [[ 23, 82, 13], [ .85, .35,.65], 17, true ],
+  [[-28, 69,  7], [-1, -.1,  .45], 14, true ],
+  [[  3, 99,  3], [ .05, 1,  .3 ], 16, false],
+  [[ 28, 66,  0], [ 1, -.15, .1 ], 12, true ],
+  [[ 18, 93, -7], [ .6,  .8,-.2 ], 14, false],
+  [[-22, 84,-14], [-.8,  .5,-.5 ], 16, false],
+  [[  4, 87,-23], [ .1,  .45,-1 ], 17, true ],
+  [[ 25, 74,-17], [ .8,  .1,-.7 ], 15, false],
+  [[-14, 73,-26], [-.45, 0, -1  ], 14, true ]
+].forEach(([c,n,L,pink],i) => { G = i+1; FX = .8; centros[i] = c; lily(c,n,L,pink,i*.7+.3); });
+G = FOLHAS; FX = .4;
+
+// botões
+[[[13,91,18],[.3,.8,.4]], [[-8,101,-8],[-.2,1,-.2]]].forEach(([c,n]) => {
+  const d = norm(n), u = norm(cross(d,[1,0,0])), v = cross(d,u);
+  for (let t=0; t<12; t+=.35) {
+    const r = 3.2*Math.sin(Math.PI*(t+1)/14);
+    for (let a=0; a<6.3; a+=.12)
+      put(add(add(add(c,d,t),u,Math.cos(a)*r),v,Math.sin(a)*r), mix(LIME, WHITE, t/8));
+  }
+});
+
+// remove voxels escondidos e gera o buffer
+const key = (x,y,z) => ((x+128)<<18) | ((y+128)<<9) | (z+128);
+const vis = [...vox.values()].filter(([x,y,z]) =>
+  !(vox.has(key(x+1,y,z)) && vox.has(key(x-1,y,z)) && vox.has(key(x,y+1,z)) &&
+    vox.has(key(x,y-1,z)) && vox.has(key(x,y,z+1)) && vox.has(key(x,y,z-1))));
+// sombra de contato: quanto mais vizinhos, mais escuro
+const NB = [];
+for (let x=-2; x<=2; x+=2) for (let y=-2; y<=2; y+=2) for (let z=-2; z<=2; z+=2) if (x||y||z) NB.push([x,y,z]);
+const ao = ([x,y,z]) => {
+  let n = 0;
+  for (const [a,b,c] of NB) if (vox.has(key(x+a,y+b,z+c))) n++;
+  return 1.1 - .5*Math.max(0, n-7)/19;
+};
+const inst = new Float32Array(vis.length*9);
+vis.forEach((p,i) => {
+  const [x,y,z,c,g,w] = p, k = ao(p)/255;
+  inst.set([x/S,y/S,z/S, c[0]*k,c[1]*k,c[2]*k, Math.max(0,y/S+6)/125*3.2 + rnd()*.5, g, w], i*9);
+});
+
+/* ---------- WebGL ---------- */
+const cv = $('c');
+const gl = cv.getContext('webgl2', {antialias:true});
+if (!gl) { $('chamada').textContent = CONFIG.titulo; $('abrir').remove(); throw new Error('sem WebGL2'); }
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; };
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, `#version 300 es
+in vec3 pos, nor, off, col; in float delay, grupo, flex;
+uniform vec3 bal[14];
+uniform float t, ang, tilt, dist, aspect, shift;
+out vec3 vc; out vec2 uv;
+void main(){
+  uv = abs(nor.x) > .5 ? pos.yz : abs(nor.y) > .5 ? pos.xz : pos.xy;
+  float k = clamp((t - delay)/.8, 0., 1.), e = 1. - pow(1.-k, 3.);
+  vec3 p = off + pos*(1.04/${S.toFixed(2)})*e;
+  p += bal[int(grupo)]*flex;
+  p.xz *= 1. + (1.-e)*1.6;
+  p.y -= (1.-e)*18. + 52.;
+  float c = cos(ang), s = sin(ang);
+  mat3 ry = mat3(c,0,-s, 0,1,0, s,0,c);
+  float a = cos(tilt), b = sin(tilt);
+  mat3 rx = mat3(1,0,0, 0,a,b, 0,-b,a);
+  vec3 q = rx*ry*p, n = rx*ry*nor;
+  float light = .78 + .28*max(dot(n, normalize(vec3(-.4,.6,.7))),0.) + .14*max(n.y,0.);
+  vc = col*light;
+  float z = dist - q.z, f = 3.2;
+  gl_Position = vec4(q.x*f/aspect, q.y*f + shift*z, z*(z - 1.)/900., z);
+}`));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float; in vec3 vc; in vec2 uv; out vec4 o;
+void main(){
+  float borda = smoothstep(.28, .5, max(abs(uv.x), abs(uv.y)));
+  o = vec4(vc*(1.03 - .17*borda),1.);
+}`));
+gl.linkProgram(prog); gl.useProgram(prog);
+
+const cube = [];
+[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach(n => {
+  const u = [n[1],n[2],n[0]], w = cross(n,u);
+  [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]].forEach(([i,j]) =>
+    cube.push(...[0,1,2].map(a => (n[a]+u[a]*i+w[a]*j)/2), ...n));
+});
+const attr = (name, size, stride, offset, div) => {
+  const l = gl.getAttribLocation(prog,name);
+  gl.enableVertexAttribArray(l);
+  gl.vertexAttribPointer(l,size,gl.FLOAT,false,stride*4,offset*4);
+  gl.vertexAttribDivisor(l,div);
+};
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cube), gl.STATIC_DRAW);
+attr('pos',3,6,0,0); attr('nor',3,6,3,0);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, inst, gl.STATIC_DRAW);
+attr('off',3,9,0,1); attr('col',3,9,3,1); attr('delay',1,9,6,1); attr('grupo',1,9,7,1); attr('flex',1,9,8,1);
+gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+
+const U = n => gl.getUniformLocation(prog,n);
+const uT=U('t'), uA=U('ang'), uTi=U('tilt'), uD=U('dist'), uAs=U('aspect'), uS=U('shift');
+
+let dist = 300, aspecto = 1;
+function resize() {
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  cv.width = innerWidth*dpr; cv.height = innerHeight*dpr;
+  gl.viewport(0,0,cv.width,cv.height);
+  const asp = cv.width/cv.height;
+  aspecto = asp;
+  gl.uniform1f(uAs, asp);
+  // enquadra o buquê deixando espaço para os textos
+  dist = Math.max(132*3.2/1.45, 84*3.2/(1.95*asp)) + 15;
+  gl.uniform1f(uD, dist);
+  gl.uniform1f(uS, -.07);
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- interação e física ---------- */
+let ang=0, tilt=.12, drag=null, start=null;
+
+// uma mola por grupo: 0 fixo, 1..11 lírios, 12 fita, 13 folhas
+const molas = Array.from({length:14}, (_,i) => ({
+  p:[0,0,0], v:[0,0,0],
+  c: i>=1 && i<=11 ? centros[i-1] : i===FITA ? [12,20,18] : [14,80,14],
+  k: i===FITA ? 22 : i===FOLHAS ? 70 : 42 + (i*7)%23,   // rigidez
+  d: i===FITA ? 1.6 : i===FOLHAS ? 4 : 2.6               // amortecimento
+}));
+const uBal = U('bal'), bal = new Float32Array(14*3);
+
+// girar com o dedo: as flores "ficam para trás" e voltam balançando
+function inercia(dang, dtilt) {
+  for (let i=1; i<14; i++) {
+    const m = molas[i], [x,,z] = m.c, f = i===FITA ? 1.5 : i===FOLHAS ? .4 : 1;
+    m.v[0] -= z*dang*3.2*f;
+    m.v[2] += x*dang*3.2*f;
+    m.v[1] += dtilt*45*f;
+  }
+}
+
+// toque: empurra as flores perto do dedo
+function empurrar(px, py) {
+  const ca = Math.cos(ang), sa = Math.sin(ang), ct = Math.cos(tilt), st = Math.sin(tilt);
+  for (let i=1; i<14; i++) {
+    const m = molas[i], x = m.c[0], y = m.c[1]-52, z = m.c[2];
+    const qx = ca*x + sa*z, rz = -sa*x + ca*z;
+    const qy = ct*y - st*rz, qz = st*y + ct*rz, w = dist - qz;
+    const sx = (qx*3.2/aspecto/w + 1)/2*innerWidth;
+    const sy = (1 - (qy*3.2/w - .07))/2*innerHeight;
+    const dx = sx-px, dy = sy-py, l = Math.hypot(dx,dy) || 1;
+    const f = Math.exp(-((l/(innerWidth*.22))**2)) * 70;
+    const ex = dx/l*f, fundo = -f*.8;
+    m.v[0] += ca*ex - sa*fundo;
+    m.v[2] += sa*ex + ca*fundo;
+    m.v[1] += -dy/l*f - f*.3;
+  }
+}
+
+function fisica(dt, tempo) {
+  for (let i=1; i<14; i++) {
+    const m = molas[i];
+    const brisa = [Math.sin(tempo*1.3 + i*1.7)*14, Math.sin(tempo*1.9 + i)*6, Math.cos(tempo*1.1 + i*2.3)*10];
+    for (let a=0; a<3; a++) {
+      for (let s=0; s<2; s++) {
+        m.v[a] += (brisa[a] - m.k*m.p[a] - m.d*m.v[a]) * dt/2;
+        m.p[a] += m.v[a]*dt/2;
+      }
+      m.p[a] = Math.max(-7, Math.min(7, m.p[a]));
+      bal[i*3+a] = m.p[a];
+    }
+  }
+  gl.uniform3fv(uBal, bal);
+}
+
+cv.addEventListener('pointerdown', e => { drag = {x:e.clientX, y:e.clientY, moved:0}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
+  // para os lados gira sem limite (360°)
+  const na = ang + dx*.01;
+  const nt = Math.max(-.1, Math.min(.5, tilt + dy*.003));
+  inercia(na-ang, nt-tilt);
+  ang = na; tilt = nt;
+  drag.moved += Math.abs(dx)+Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+});
+cv.addEventListener('pointerup', e => {
+  if (drag && drag.moved < 8) {
+    empurrar(e.clientX, e.clientY);
+    const h = document.createElement('div');
+    h.className = 'heart'; h.textContent = '♥';
+    h.style.left = e.clientX-8+'px'; h.style.top = e.clientY-16+'px';
+    document.body.append(h); setTimeout(() => h.remove(), 1400);
+  }
+  drag = null;
+});
+cv.addEventListener('pointercancel', () => drag = null);
+
+$('abrir').onclick = () => {
+  $('intro').classList.add('off');
+  start = performance.now();
+  setTimeout(() => $('titulo').classList.add('on'), 2500);
+};
+
+let last = performance.now();
+(function frame(now) {
+  const dt = Math.min(.033, Math.max(0,(now-last)/1000)); last = now;
+  fisica(dt, now/1000);
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniform1f(uT, start ? Math.max(0,(now-start)/1000) : 0);
+  gl.uniform1f(uA, ang); gl.uniform1f(uTi, tilt);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, vis.length);
+  requestAnimationFrame(frame);
+})(last);
+</script>
+</body>
+</html>
